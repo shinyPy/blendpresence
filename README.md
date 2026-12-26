@@ -1,7 +1,7 @@
 # BlendPresence
 This is an addon for Blender that allows you to show off what you're doing in Discord using Rich Presence.
 
-**BlendPresence currently supports versions 2.93 and higher.**
+**BlendPresence currently supports Blender 2.93 and higher, and works with both Discord Phoenix (Rust) and the legacy Electron Discord desktop client.**
 <p align="center">
  <img width="314" height="128" alt="image" src="https://github.com/user-attachments/assets/b3e587d5-642a-432c-8bcc-c03b0a085974" />
 
@@ -37,6 +37,14 @@ This is an addon for Blender that allows you to show off what you're doing in Di
 ## Updating
 
 1. Select the `BlendPresence` dropdown in the add-ons menu and click `Uninstall` - repeat the steps above for the newer version.
+
+## Discord Phoenix (Rust) Support
+
+BlendPresence includes IPC fixes for compatibility with **Discord Phoenix** (Discord's native Rust desktop client):
+* **No destructive pipe probing:** Discovers `discord-ipc-0`..`9` without pre-opening Windows named pipes, preventing single-instance pipe collisions and `ERROR_PIPE_BUSY` (`WinError 231`) failures.
+* **Busy-pipe retry & multi-pipe fallback:** Uses `WaitNamedPipeW` backoff on `ERROR_PIPE_BUSY` and falls through across candidate pipes (`discord-ipc-0`..`9`) if a pipe is busy or stale.
+* **Framed IPC & opcode handling:** Uses exact-length frame reads (`readexactly`), UTF-8 byte-length headers, handshake timeouts, and proper handling of `PING`/`PONG` and `CLOSE` opcodes.
+* **Clean reconnect & shutdown:** Properly closes pipe handles before reconnecting on the next update interval and clears presence cleanly when disabling the add-on or exiting Blender.
 
 ## Troubleshooting
 

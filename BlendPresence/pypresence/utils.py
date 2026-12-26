@@ -21,20 +21,41 @@ def remove_none(d: dict):
 
 def test_ipc_path(path) -> bool:
     """Tests an IPC pipe to ensure that it actually works"""
-    if sys.platform == "win32":
-        with open(path):
-            return True
-    else:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            client.connect(path)
-            return True
+    try:
+        if sys.platform == "win32":
+            with open(path):
+                return True
+        else:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.connect(path)
+                return True
+    except OSError:
+        return False
 
 
-# Returns on first IPC pipe matching Discord's
-def get_ipc_path(pipe=None):
-    ipc = "discord-ipc-"
+def get_ipc_paths(pipe=None) -> list[str]:
+    """Returns candidate Discord IPC paths in deterministic order (0..9) without probing/opening pipes."""
     if pipe is not None:
-        ipc = f"{ipc}{pipe}"
+        indices = [str(pipe)]
+    else:
+        indices = [str(i) for i in range(10)]
+
+    if sys.platform == "win32":
+        try:
+            discovered = {
+                entry.name
+                for entry in os.scandir(r"\\?\pipe")
+                if entry.name.startswith("discord-ipc-")
+            }
+        except OSError:
+            # Fallback to direct candidate paths if pipe namespace enumeration fails
+            return [rf"\\.\pipe\discord-ipc-{idx}" for idx in indices]
+
+        return [
+            rf"\\.\pipe\discord-ipc-{idx}"
+            for idx in indices
+            if f"discord-ipc-{idx}" in discovered
+        ]
 
     if sys.platform in ("linux", "darwin"):
         tempdir = os.environ.get("XDG_RUNTIME_DIR") or (
@@ -49,25 +70,39 @@ def get_ipc_path(pipe=None):
             "app/com.discordapp.Discord",
             "app/com.discordapp.DiscordCanary",
         ]
-    elif sys.platform == "win32":
-        tempdir = r"\\?\pipe"
-        paths = ["."]
-    else:
-        return
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for idx in indices:
+            name = f"discord-ipc-{idx}"
+            for path in paths:
+                full_dir = os.path.abspath(os.path.join(tempdir, path))
+                candidate = os.path.join(full_dir, name)
+                if candidate not in seen and os.path.exists(candidate):
+                    seen.add(candidate)
+                    candidates.append(candidate)
+        return candidates
 
-    for path in paths:
-        full_path = os.path.abspath(os.path.join(tempdir, path))
-        if sys.platform == "win32" or os.path.isdir(full_path):
-            for entry in os.scandir(full_path):
-                if (
-                    entry.name.startswith(ipc)
-                    and os.path.exists(entry)
-                    and test_ipc_path(entry.path)
-                ):
-                    return entry.path
+    return []
+
+
+# Returns first candidate IPC pipe matching Discord's
+def get_ipc_path(pipe=None):
+    paths = get_ipc_paths(pipe)
+    return paths[0] if paths else None
 
 
 def get_event_loop(force_fresh: bool = False):
+    if sys.platform == "win32":
+        if force_fresh:
+            return asyncio.ProactorEventLoop()
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.ProactorEventLoop()
+        if running.is_closed() or not isinstance(running, asyncio.ProactorEventLoop):
+            return asyncio.ProactorEventLoop()
+        return running
+
     if force_fresh:
         return asyncio.new_event_loop()
     try:

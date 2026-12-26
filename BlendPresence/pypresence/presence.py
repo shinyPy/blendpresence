@@ -1,4 +1,5 @@
 from __future__ import annotations
+import asyncio
 import os
 import sys
 
@@ -91,10 +92,19 @@ class Presence(BaseClient):
         self.loop.run_until_complete(self.handshake())
 
     def close(self):
-        self.send_data(2, {"v": 1, "client_id": self.client_id})
-        self.loop.close()
-        if sys.platform == "win32":
-            self.sock_writer._call_connection_lost(None)
+        if self.sock_writer is not None:
+            try:
+                self.send_data(2, {"v": 1, "client_id": self.client_id})
+            except Exception:
+                pass
+            self._close_transport()
+        if self.loop is not None and not self.loop.is_closed():
+            if not self.loop.is_running():
+                try:
+                    self.loop.run_until_complete(asyncio.sleep(0))
+                except Exception:
+                    pass
+            self.loop.close()
 
 
 class AioPresence(BaseClient):
@@ -168,7 +178,16 @@ class AioPresence(BaseClient):
         await self.handshake()
 
     def close(self):
-        self.send_data(2, {"v": 1, "client_id": self.client_id})
-        self.loop.close()
-        if sys.platform == "win32":
-            self.sock_writer._call_connection_lost(None)
+        if self.sock_writer is not None:
+            try:
+                self.send_data(2, {"v": 1, "client_id": self.client_id})
+            except Exception:
+                pass
+            self._close_transport()
+        if self.loop is not None and not self.loop.is_closed():
+            if not self.loop.is_running():
+                try:
+                    self.loop.run_until_complete(asyncio.sleep(0))
+                except Exception:
+                    pass
+            self.loop.close()

@@ -20,6 +20,11 @@ bl_info = {
 }
 
 def connectRPC():
+    if rpcClient.sock_writer is not None:
+        try:
+            rpcClient.close()
+        except Exception:
+            pass
     try:
         rpcClient.connect()
         print("[BP] Connected!")
@@ -27,8 +32,17 @@ def connectRPC():
     except ConnectionRefusedError:
         print("[BP] Unable to connect: ConnectionRefusedError")
         return False
-    except (FileNotFoundError, AttributeError, exceptions.InvalidPipe, AssertionError, exceptions.DiscordNotFound):
-        print("[BP] Unable to connect: Discord client not detected")
+    except (
+        FileNotFoundError,
+        PermissionError,
+        BrokenPipeError,
+        ConnectionResetError,
+        OSError,
+        AttributeError,
+        AssertionError,
+        exceptions.PyPresenceException,
+    ) as e:
+        print(f"[BP] Unable to connect: {e}")
         return False
         
 # RPC
@@ -78,12 +92,10 @@ def updatePresenceTimer():
     updatePresence()
     return bpi.timer
     
-def evalCustomText(str):
-    if len(str) > 1:
-        return str
-    else:
-        return "  " 
-        # Details cannot be empty or less than 2 chars but for some reason this works too
+def evalCustomText(text):
+    if text and len(text.strip()) > 1:
+        return text
+    return None
 
 def evalCustomUrl(str):
     regex = re.compile(
@@ -126,7 +138,7 @@ def getFramesAnimated():
         k = (sorted(set([item for sublist in ac for item in sublist])))
         return f"{math.floor(k[-1]):,d} frames animated"
     else:
-        return "  "
+        return None
         
 def getCurrentFrame():
     i = "Viewing frame"
@@ -189,7 +201,7 @@ def getActiveObject():
     if bpy.context.active_object:
         return bpy.context.active_object.name
     else:
-        return "  "
+        return None
 
 ######## PRESENCE ########
 def updatePresence():
@@ -348,7 +360,7 @@ def updatePresence():
                 else:
                     detailsText = evalCustomText(prefs.detailsCustomText)
             else:
-                detailsText = "  "
+                detailsText = None
             
             # Viewport State      
             displayTypes = {
@@ -390,7 +402,7 @@ def updatePresence():
                 else:
                     stateText = displayTypes[prefs.stateType]()
             except KeyError as e:
-                print("[BP] ERROR: " + e)
+                print(f"[BP] ERROR: {e}")
 
         # Time Elapsed
         if prefs.enableTime and not bpi.isRendering:
@@ -413,18 +425,26 @@ def updatePresence():
                     large_text=largeIconText,
                     buttons=buttonList
                 )
-            except (exceptions.InvalidID, AssertionError, exceptions.PipeClosed, exceptions.DiscordNotFound) as e:
-                bpi.connected = False
-                print("[BP] RPC Connection Lost: " + str(e))
-                bpi.connected = connectRPC()
             except exceptions.ServerError as e:
-                print("[BP] ServerError: " + e)
+                print(f"[BP] ServerError: {e}")
+            except (exceptions.PyPresenceException, AssertionError, OSError) as e:
+                bpi.connected = False
+                print(f"[BP] RPC Connection Lost: {e}")
+                try:
+                    rpcClient.close()
+                except Exception:
+                    pass
         else:
             print("[BP] Retrying...")
             bpi.connected = connectRPC()
     else:
-        rpcClient.clear()
-        bpi.connected = False
+        if bpi.connected:
+            try:
+                rpcClient.clear()
+                rpcClient.close()
+            except Exception as e:
+                print(f"[BP] Disconnect cleanup error: {e}")
+            bpi.connected = False
 
 # PREFERENCES
 class blendPresence(bpy.types.AddonPreferences):
@@ -750,7 +770,8 @@ def unregister():
 
         # CLEAR presence explicitly
         if rpcClient:
-            rpcClient.clear()
+            if bpi.connected:
+                rpcClient.clear()
             rpcClient.close()
 
         bpi.connected = False
@@ -768,9 +789,10 @@ def unregister():
 
 def force_clear_on_exit():
     try:
-        rpcClient.clear()
+        if bpi.connected:
+            rpcClient.clear()
         rpcClient.close()
-    except:
+    except Exception:
         pass
 
 atexit.register(force_clear_on_exit)
