@@ -14,7 +14,7 @@ bl_info = {
     "name": "BlendPresence",
     "description": "Discord Rich Presence for Blender",
     "author": "Abrasic",
-    "version": (1, 8, 2),
+    "version": (1, 8, 3),
     "blender": (2, 93, 9),
     "category": "System",
 }
